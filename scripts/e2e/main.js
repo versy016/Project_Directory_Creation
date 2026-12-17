@@ -790,6 +790,61 @@ async function invalidProjectNameIsRejected() {
     !exists('C', '_Clients', 'ACME', 'no-year-here'));
 }
 
+/**
+ * The fresh-install case, which no scenario covered before: a machine where
+ * C:\Freefilesyncfiles does not exist at all.
+ *
+ * The sandbox pre-creates its `ffs` directory and seeds all three configs, so
+ * every other scenario starts from a state a new install never has. That is
+ * exactly why this survived: writeXmlConfig was a bare writeFile, so the pair
+ * write died with ENOENT and the user got "An error occurred while setting up the
+ * synchronization" after their project had already been created.
+ *
+ * Deliberately runs last -- it deletes the config folder the other scenarios rely
+ * on, and lets the write put it back.
+ */
+async function syncSurvivesAMissingConfigFolder() {
+  const ffsDir = sandboxPath('ffs');
+
+  // jDriveBehaviour may have left the shared column pointed at J.
+  await js(`document.getElementById('driveToggle').checked = false`);
+  await js(`document.getElementById('driveToggle').dispatchEvent(new Event('change'))`);
+  await sleep(400);
+
+  await js(`document.getElementById('clientInput').value = 'ACME'`);
+  await js(`document.getElementById('searchButton').click()`);
+  await sleep(900);
+
+  const pairable = await js(`document.querySelectorAll('.direction-cell .sync-checkbox').length`);
+  check('precondition: ACME has a project on both drives to pair', pairable > 0, `${pairable}`);
+
+  // A machine that has never had FreeFileSync set up.
+  fs.rmSync(ffsDir, { recursive: true, force: true });
+  check('precondition: the config folder is gone', !fs.existsSync(ffsDir));
+
+  const before = alerts.length;
+  await js(`document.querySelector('.direction-cell .sync-checkbox').checked = true`);
+  await js(`document.querySelector('.direction-cell .direction-dropdown').value = 'Update Right'`);
+  await js(`document.getElementById('runSyncButton').click()`);
+  await sleep(1500);
+
+  const configPath = path.join(ffsDir, 'SyncSettings.ffs_gui');
+  const raised = alerts.slice(before).join(' | ');
+
+  check('the missing config folder was recreated by the write', fs.existsSync(ffsDir));
+  check('the sync pair was still recorded', fs.existsSync(configPath));
+  check('the user was told it worked, not that something went wrong',
+    raised.includes('Folder Pairs have been created'), raised);
+
+  if (fs.existsSync(configPath)) {
+    const xml = fs.readFileSync(configPath, 'utf-8');
+    check('a complete config was built from scratch, not a fragment',
+      xml.includes('<FreeFileSync') && xml.includes('</FolderPairs>'));
+    check('and it holds the pair', xml.includes('<Pair>'));
+    check('no undefined leaked in (bug #1 guard)', !xml.includes('undefined'));
+  }
+}
+
 // --- runner ------------------------------------------------------------------
 
 const SCENARIOS = [
@@ -805,6 +860,8 @@ const SCENARIOS = [
   ['project search narrows the drive tables', searchNarrowsTheDriveTables],
   ['Enter in a search box does not submit', enterInSearchBoxesDoesNotSubmit],
   ['an invalid project name is refused', invalidProjectNameIsRejected],
+  // Last: it deletes the config folder the scenarios above depend on.
+  ['syncing survives a missing config folder', syncSurvivesAMissingConfigFolder],
 ];
 
 app.on('ready', () => {

@@ -13,6 +13,7 @@ const {
 } = require('./src/main/google-drive');
 const driveStatus = require('./src/main/drive-status-window');
 const { repairSyncConfigs, describeRepairs } = require('./src/services/ffs-repair-service');
+const { ensureSyncConfigs, describeSeeding } = require('./src/services/ffs-seed');
 const { showAlert } = require('./src/main/alert-modal');
 autoUpdater.logger = require("electron-log");
 
@@ -110,43 +111,13 @@ app.on('ready', async () => {
         autoUpdater.updateConfigPath = path.join(__dirname, 'app-update.yml');
     }
     autoUpdater.checkForUpdatesAndNotify();
- /*
-  const targetDir = 'C:\\Freefilesyncfiles'; // Target directory where files are stored
-  await fs.ensureDir(targetDir); // Ensure the directory exists
 
-  const appDir = path.dirname(app.getPath('exe')); // Get the directory where the app is running
-  const filesToReplace = ['SyncSettings.ffs_gui', 'SyncSettings_Quotes.ffs_gui']; // Force replace these
-  const filesToKeep = ['SyncSettingsJdrive.ffs_gui']; // Keep this file unchanged
-
-  // **Replace specified files**
-  for (const file of filesToReplace) {
-    const sourcePath = path.join(appDir, file);
-    const targetPath = path.join(targetDir, file);
-    try {
-      // Always replace these files, even if they exist
-      await fs.copy(sourcePath, targetPath, { overwrite: true });
-      console.log(`✅ Replaced: ${file}`);
-    } catch (error) {
-      console.error(`❌ Failed to replace ${file}:`, error);
-    }
-  }
-
-  // **Keep other files unchanged**
-  for (const file of filesToKeep) {
-    const sourcePath = path.join(appDir, file);
-    const targetPath = path.join(targetDir, file);
-    try {
-      if (!(await fs.pathExists(targetPath))) {
-        await fs.copy(sourcePath, targetPath);
-        console.log(`✅ Copied (first time): ${file}`);
-      } else {
-        console.log(`🔄 Skipping ${file}, already exists.`);
-      }
-    } catch (error) {
-      console.error(`❌ Failed to copy ${file}:`, error);
-    }
-  }
-  */
+    // The seeding that used to sit here -- copying the shipped .ffs_gui files into
+    // C:\Freefilesyncfiles -- force-replaced two of the three on EVERY launch, so
+    // each start wiped the folder pairs the user had built up. It was commented
+    // out in 1a1f6d2 to stop that, which left fresh installs with no folder and no
+    // configs at all. It now lives in services/ffs-seed, fills gaps only, and runs
+    // from checkSyncConfigs() below so it happens before the repair scan.
 });
 
 
@@ -293,8 +264,41 @@ ipcMain.on('drive-status-refresh', () => {
  * decisions based on that. Originals are backed up alongside before anything is
  * written -- see services/ffs-repair-service.
  */
+/**
+ * Make sure C:\Freefilesyncfiles and the three .ffs_gui files exist, filling only
+ * what is missing. Never replaces a config that is already there -- see
+ * services/ffs-seed for why that constraint is the whole point.
+ *
+ * Runs before the repair scan: on a fresh install there is nothing to scan until
+ * the configs are in place.
+ */
+function checkSyncConfigsPresent() {
+  let report;
+
+  try {
+    report = ensureSyncConfigs({
+      sourceDirs: [path.dirname(app.getPath('exe')), app.getAppPath()],
+    });
+  } catch (error) {
+    console.error('Sync settings check failed:', error);
+    return;
+  }
+
+  console.log(
+    `Sync settings: ${report.present.length} already present, ` +
+      `${report.copied.length} added, ${report.missing.length} unavailable`
+  );
+
+  const message = describeSeeding(report);
+  if (message) {
+    createAlertModal(message);
+  }
+}
+
 function checkSyncConfigs() {
   let report;
+
+  checkSyncConfigsPresent();
 
   try {
     report = repairSyncConfigs();

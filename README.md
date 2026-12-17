@@ -83,6 +83,12 @@ Three `.ffs_gui` files in `C:\Freefilesyncfiles`, picked by mode and drive:
 | Client project, J: | `SyncSettingsJdrive.ffs_gui` |
 | Quote directory | `SyncSettings_Quotes.ffs_gui` |
 
+The three files ship next to the exe via `build.extraFiles`, and `services/ffs-seed`
+copies whichever are missing into `C:\Freefilesyncfiles` at launch. It **only ever
+fills a gap** — a config that exists is the user's, whatever is in it. See
+[First-run seeding](#first-run-seeding) for why that constraint matters more than
+it looks.
+
 ---
 
 ## Running it
@@ -187,6 +193,7 @@ anywhere. `npm run smoke` asserts all seven are present.
 | `services/fs-repo` | **every** filesystem call the renderer makes |
 | `services/project-service` | the whole create-a-project sequence |
 | `services/ffs-repair-service` | the launch-time config repair |
+| `services/ffs-seed` | first-run creation of the config folder, gap-filling only |
 | `services/algolia` / `ese-api` | the external APIs |
 | `main/google-drive` | detecting and starting Google Drive for Desktop |
 | `renderer/client-search` | `searchForClient`, the app's central refresh |
@@ -236,6 +243,35 @@ initProjectTables({ onProjectsChanged: searchForClient });
 ```
 
 Use the same shape for any future upward callback.
+
+---
+
+## First-run seeding
+
+On a machine that has never run the app, `C:\Freefilesyncfiles` does not exist and
+neither do the configs. `services/ffs-seed` creates the folder and copies in any of
+the three that are absent, sourcing them from the install directory first and the
+app bundle second. It runs from `checkSyncConfigsPresent()` in `main.js`, **before**
+the repair scan — there is nothing to repair until the configs are there.
+
+The one rule: **never replace a config that exists.** Not if it differs from the
+shipped copy, not if it is zero bytes. Seeding like this used to live inline in
+`main.js` and copied two of the three with `{ overwrite: true }` on *every launch*,
+so each start replaced the user's accumulated folder pairs with the empty shipped
+skeleton. It was commented out in `1a1f6d2` to stop that, which fixed the
+destruction and left every fresh install with no configs at all — the first project
+then died with `ENOENT` behind *"An error occurred while setting up the
+synchronization"*, after its folders had already been created and copied up.
+
+Both halves of that history are pinned by tests. Reintroduce the overwrite and four
+tests in `tests/services/ffs-seed.test.js` fail; remove the directory creation in
+`writeXmlConfig` and `tests/services/fs-repo.test.js` plus the
+*"syncing survives a missing config folder"* e2e scenario fail.
+
+`writeXmlConfig` also creates its parent directory, so the write still works if the
+folder is removed mid-session. Note that the e2e sandbox pre-creates its `ffs`
+directory and seeds all three configs, which is precisely why this bug survived for
+so long — the last scenario deletes the folder to cover the case.
 
 ---
 

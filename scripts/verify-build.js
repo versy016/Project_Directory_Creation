@@ -138,6 +138,8 @@ const MUST_SHIP = [
   'src/core/ffs-repair.js',
   'src/core/ffs-paths.js',
   'src/services/ffs-repair-service.js',
+  // main.js requires this at launch -- if it is not packaged the app dies on start.
+  'src/services/ffs-seed.js',
   'src/services/fs-repo.js',
   'src/services/algolia.js',
   'src/services/project-service.js',

@@ -134,6 +134,23 @@ test('every extraFiles entry points at a file that exists', () => {
 });
 
 /**
+ * services/ffs-seed copies these next to the exe into C:\Freefilesyncfiles on a
+ * machine that has none. extraFiles is what puts them next to the exe in the
+ * first place: drop an entry and fresh installs silently go back to having no
+ * sync configs, which is the bug this guards.
+ */
+test('every sync config the app seeds is shipped next to the exe', () => {
+  const { CONFIG_NAMES } = require('../../src/services/ffs-seed');
+  const shipped = pkg.build.extraFiles.map((entry) =>
+    path.basename(typeof entry === 'string' ? entry : entry.from)
+  );
+
+  for (const name of CONFIG_NAMES) {
+    assert.ok(shipped.includes(name), `extraFiles must ship ${name} for first-run seeding`);
+  }
+});
+
+/**
  * Publishing guards. `--publish always` uploads to GitHub; combined with
  * autoInstallOnAppQuit in main.js that is a direct line to every installed copy.
  * Only one script is allowed to do it, and only into a draft release.

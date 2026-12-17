@@ -260,8 +260,19 @@ async function pathExists(target) {
     }
 }
 
-/** Write a .ffs_gui back out. Throws; callers report the failure to the user. */
+/**
+ * Write a .ffs_gui back out. Throws; callers report the failure to the user.
+ *
+ * The directory is created first because this used to be a bare writeFile, which
+ * threw ENOENT whenever C:\Freefilesyncfiles was absent -- every fresh install,
+ * and any machine where the folder has been tidied away since. project-service
+ * catches that and reports "An error occurred while setting up the
+ * synchronization", so the project got created and its sync pair silently did
+ * not. services/ffs-seed puts the folder there at launch; this keeps the write
+ * working if it disappears mid-session.
+ */
 async function writeXmlConfig(filePath, contents) {
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
     await fs.promises.writeFile(filePath, contents, 'utf-8');
 }
 
